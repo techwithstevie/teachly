@@ -36,7 +36,9 @@ export default function SlideDeck({
   return (
     <article className="slide-frame" aria-label={slide.title}>
       <div className="slide-frame-inner">
-        <div className="slide-kicker">Lecture slide</div>
+        <div className="slide-kicker">
+          {slide.code_example ? "Lecture · live code demo" : "Lecture slide"}
+        </div>
         <h1 className="slide-title">{slide.title}</h1>
         <hr className="slide-rule" />
 
@@ -65,6 +67,11 @@ export default function SlideDeck({
                   {slide.code_example.explanation && (
                     <p className="slide-code-caption">
                       {slide.code_example.explanation}
+                    </p>
+                  )}
+                  {slide.code_example.expected_output?.trim() && (
+                    <p className="slide-code-caption">
+                      Expected output: {slide.code_example.expected_output}
                     </p>
                   )}
                 </>

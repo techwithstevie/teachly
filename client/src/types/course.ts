@@ -16,6 +16,7 @@ export interface CodeExample {
   language: "python";
   code: string;
   explanation: string;
+  expected_output?: string;
 }
 
 export interface QuizQuestion {
@@ -29,6 +30,25 @@ export interface HomeworkItem {
   title: string;
   description: string;
   estimated_minutes: number;
+  learning_goals?: string[];
+  starter_code?: string;
+  build_process: string;
+  solution_code: string;
+  solution_walkthrough: string;
+  sample_output?: string;
+}
+
+export interface CapstoneProject {
+  title: string;
+  overview: string;
+  objectives: string[];
+  requirements: string[];
+  rubrics?: string[];
+  build_process: string;
+  solution_architecture: string;
+  solution_code: string;
+  solution_walkthrough: string;
+  sample_output?: string;
 }
 
 export interface Slide {
@@ -72,5 +92,5 @@ export interface Course {
   learning_outcomes: string[];
   total_weeks: number;
   modules: Module[];
-  capstone_project: string;
+  capstone_project: CapstoneProject;
 }

@@ -1,6 +1,6 @@
 """
-Export a full Course to a multi-section PowerPoint.
-Slide notes contain full teaching transcripts.
+Export a full Course to PowerPoint.
+Includes code demos, homework solutions, and capstone exemplar.
 """
 from pptx import Presentation
 from pptx.util import Inches, Pt
@@ -26,15 +26,36 @@ def _add_title_slide(prs, title, subtitle=""):
 def _add_bullets_slide(prs, title, lines):
     layout = prs.slide_layouts[1]
     slide = prs.slides.add_slide(layout)
-    slide.shapes.title.text = title
+    slide.shapes.title.text = title[:100]
     body = slide.placeholders[1].text_frame
+    lines = [str(x) for x in (lines or [])][:30]
     if not lines:
         body.text = ""
         return
-    body.text = str(lines[0])
+    body.text = lines[0][:900]
     for line in lines[1:]:
         p = body.add_paragraph()
-        p.text = str(line)
+        p.text = line[:900]
+
+
+def _add_code_notes_slide(prs, title, code, notes=""):
+    blank = prs.slide_layouts[6]
+    s = prs.slides.add_slide(blank)
+    title_box = s.shapes.add_textbox(Inches(0.5), Inches(0.3), Inches(9), Inches(0.6))
+    tf = title_box.text_frame
+    tf.text = title[:120]
+    tf.paragraphs[0].font.size = Pt(22)
+    tf.paragraphs[0].font.bold = True
+
+    code_box = s.shapes.add_textbox(Inches(0.5), Inches(1.0), Inches(9), Inches(5.5))
+    ctf = code_box.text_frame
+    ctf.word_wrap = True
+    ctf.text = (code or "")[:4500]
+    for para in ctf.paragraphs:
+        para.font.name = "Consolas"
+        para.font.size = Pt(11)
+    if notes:
+        s.notes_slide.notes_text_frame.text = notes[:20000]
 
 
 def export_course_to_pptx(course: Course, output_path: str = "course.pptx"):
@@ -112,14 +133,14 @@ def export_course_to_pptx(course: Course, output_path: str = "course.pptx"):
 
                 if slide_data.code_example:
                     code_box = s.shapes.add_textbox(
-                        Inches(0.5), Inches(5.6), Inches(9), Inches(1.5)
+                        Inches(0.5), Inches(5.4), Inches(9), Inches(1.6)
                     )
                     ctf = code_box.text_frame
                     ctf.word_wrap = True
-                    ctf.text = slide_data.code_example.code
+                    ctf.text = slide_data.code_example.code[:2000]
                     for para in ctf.paragraphs:
                         para.font.name = "Consolas"
-                        para.font.size = Pt(11)
+                        para.font.size = Pt(10)
 
                 note = slide_data.speaker_notes or ""
                 if si == 0 and getattr(cls, "class_transcript_intro", ""):
@@ -128,7 +149,19 @@ def export_course_to_pptx(course: Course, output_path: str = "course.pptx"):
                     cls, "class_transcript_close", ""
                 ):
                     note = note + "\n\n---\n\n" + cls.class_transcript_close
-                s.notes_slide.notes_text_frame.text = note
+                if slide_data.code_example:
+                    note += (
+                        "\n\n[CODE DEMO]\n"
+                        + (slide_data.code_example.explanation or "")
+                        + "\n\n"
+                        + (slide_data.code_example.code or "")
+                    )
+                    if slide_data.code_example.expected_output:
+                        note += (
+                            "\n\n[EXPECTED OUTPUT]\n"
+                            + slide_data.code_example.expected_output
+                        )
+                s.notes_slide.notes_text_frame.text = note[:20000]
 
             if cls.quiz:
                 quiz_lines = []
@@ -143,17 +176,44 @@ def export_course_to_pptx(course: Course, output_path: str = "course.pptx"):
                     prs, f"Quiz — Class {cls.class_number}", quiz_lines
                 )
 
-            if cls.homework:
-                hw_lines = [
-                    f"{h.title} ({h.estimated_minutes} min): {h.description}"
-                    for h in cls.homework
-                ]
+            for hi, h in enumerate(cls.homework or [], 1):
                 _add_bullets_slide(
-                    prs, f"Homework — Class {cls.class_number}", hw_lines
+                    prs,
+                    f"HW{hi}: {h.title}",
+                    [
+                        h.description,
+                        f"Time: {h.estimated_minutes} min",
+                        "Build process:",
+                        h.build_process[:1500],
+                    ],
+                )
+                _add_code_notes_slide(
+                    prs,
+                    f"HW{hi} Instructor Solution",
+                    h.solution_code,
+                    notes=h.solution_walkthrough
+                    + "\n\n"
+                    + (h.sample_output or ""),
                 )
 
             _add_bullets_slide(prs, "Key Takeaways", cls.key_takeaways)
 
-    _add_bullets_slide(prs, "Capstone Project", [course.capstone_project])
+    # Capstone
+    cap = course.capstone_project
+    _add_title_slide(prs, f"Capstone: {cap.title}", "Instructor exemplar included")
+    _add_bullets_slide(prs, "Capstone Overview", [cap.overview])
+    _add_bullets_slide(prs, "Capstone Objectives", cap.objectives)
+    _add_bullets_slide(prs, "Capstone Requirements", cap.requirements)
+    if cap.rubrics:
+        _add_bullets_slide(prs, "Capstone Rubric", cap.rubrics)
+    _add_bullets_slide(prs, "Capstone Build Process", [cap.build_process])
+    _add_bullets_slide(prs, "Solution Architecture", [cap.solution_architecture])
+    _add_code_notes_slide(
+        prs,
+        "Capstone Instructor Exemplar",
+        cap.solution_code,
+        notes=cap.solution_walkthrough + "\n\n" + (cap.sample_output or ""),
+    )
+
     prs.save(output_path)
     return output_path

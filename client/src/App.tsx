@@ -15,14 +15,15 @@ export default function App() {
   const [moduleIdx, setModuleIdx] = useState(0);
   const [classIdx, setClassIdx] = useState(0);
   const [slideIdx, setSlideIdx] = useState(0);
+  const [showCapstone, setShowCapstone] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showNotes, setShowNotes] = useState(true);
   const [status, setStatus] = useState("");
 
   const activeClass: ClassSession | null = useMemo(() => {
-    if (!course) return null;
+    if (!course || showCapstone) return null;
     return course.modules[moduleIdx]?.classes[classIdx] ?? null;
-  }, [course, moduleIdx, classIdx]);
+  }, [course, moduleIdx, classIdx, showCapstone]);
 
   const activeSlide: Slide | null = activeClass?.slides[slideIdx] ?? null;
 
@@ -46,6 +47,7 @@ export default function App() {
       setModuleIdx(0);
       setClassIdx(0);
       setSlideIdx(0);
+      setShowCapstone(false);
       setStatus("Course ready.");
     } catch (err) {
       alert("Failed to generate course: " + (err as Error).message);
@@ -94,7 +96,6 @@ export default function App() {
           value={numModules}
           onChange={(e) => setNumModules(Number(e.target.value))}
           disabled={loading}
-          aria-label="Number of modules"
           title="Modules"
         >
           {[2, 3, 4, 5, 6].map((n) => (
@@ -108,7 +109,6 @@ export default function App() {
           value={classesPerModule}
           onChange={(e) => setClassesPerModule(Number(e.target.value))}
           disabled={loading}
-          aria-label="Classes per module"
           title="Classes per module"
         >
           {[2, 3, 4].map((n) => (
@@ -160,43 +160,94 @@ export default function App() {
               moduleIdx={moduleIdx}
               classIdx={classIdx}
               slideIdx={slideIdx}
+              showCapstone={showCapstone}
               onSelectModule={(m) => {
+                setShowCapstone(false);
                 setModuleIdx(m);
                 setClassIdx(0);
                 setSlideIdx(0);
               }}
               onSelectClass={(c) => {
+                setShowCapstone(false);
                 setClassIdx(c);
                 setSlideIdx(0);
               }}
-              onSelectSlide={setSlideIdx}
+              onSelectSlide={(s) => {
+                setShowCapstone(false);
+                setSlideIdx(s);
+              }}
+              onSelectCapstone={() => setShowCapstone(true)}
             />
 
             <div className="slide-stage">
-              <nav className="breadcrumb" aria-label="Location">
-                <span>{course.title}</span>
-                <span className="breadcrumb-sep">/</span>
-                <span>
-                  Module {moduleIdx + 1}: {course.modules[moduleIdx]?.title}
-                </span>
-                <span className="breadcrumb-sep">/</span>
-                <strong>
-                  Class {activeClass?.class_number}: {activeClass?.title}
-                </strong>
-              </nav>
-              <SlideDeck
-                slide={activeSlide}
-                courseTitle={course.title}
-                slideNumber={slideIdx + 1}
-                slideCount={activeClass?.slides.length ?? 0}
-              />
+              {showCapstone ? (
+                <>
+                  <nav className="breadcrumb">
+                    <span>{course.title}</span>
+                    <span className="breadcrumb-sep">/</span>
+                    <strong>Capstone · {course.capstone_project.title}</strong>
+                  </nav>
+                  <article className="slide-frame" style={{ minHeight: 480 }}>
+                    <div className="slide-frame-inner">
+                      <div className="slide-kicker">Capstone project</div>
+                      <h1 className="slide-title">
+                        {course.capstone_project.title}
+                      </h1>
+                      <hr className="slide-rule" />
+                      <p style={{ color: "var(--paper-muted)", lineHeight: 1.65 }}>
+                        {course.capstone_project.overview}
+                      </p>
+                      <h3
+                        style={{
+                          fontFamily: "var(--font-serif)",
+                          marginTop: 20,
+                        }}
+                      >
+                        Requirements
+                      </h3>
+                      <ul className="slide-bullets">
+                        {course.capstone_project.requirements?.map((r, i) => (
+                          <li key={i}>{r}</li>
+                        ))}
+                      </ul>
+                      <footer className="slide-footer">
+                        <span className="slide-footer-brand">{course.title}</span>
+                        <span>See transcript panel for full exemplar</span>
+                      </footer>
+                    </div>
+                  </article>
+                </>
+              ) : (
+                <>
+                  <nav className="breadcrumb" aria-label="Location">
+                    <span>{course.title}</span>
+                    <span className="breadcrumb-sep">/</span>
+                    <span>
+                      Module {moduleIdx + 1}:{" "}
+                      {course.modules[moduleIdx]?.title}
+                    </span>
+                    <span className="breadcrumb-sep">/</span>
+                    <strong>
+                      Class {activeClass?.class_number}: {activeClass?.title}
+                    </strong>
+                  </nav>
+                  <SlideDeck
+                    slide={activeSlide}
+                    courseTitle={course.title}
+                    slideNumber={slideIdx + 1}
+                    slideCount={activeClass?.slides.length ?? 0}
+                  />
+                </>
+              )}
             </div>
 
             {showNotes && (
               <NotesPanel
-                slide={activeSlide}
-                classSession={activeClass}
+                slide={showCapstone ? null : activeSlide}
+                classSession={showCapstone ? null : activeClass}
                 slideIndex={slideIdx}
+                capstone={course.capstone_project}
+                showCapstone={showCapstone}
               />
             )}
           </>
@@ -205,20 +256,20 @@ export default function App() {
             <div className="empty-hero">T</div>
             <h1>Design a full university course</h1>
             <p>
-              Generate multi-module curricula with lecture slides, complete
-              teaching transcripts, quizzes, and homework — ready to present.
+              Multi-module curricula with live code demos, full teaching
+              transcripts, homework solutions, and a capstone exemplar.
             </p>
             <div className="empty-hints">
-              <span>Modules &amp; classes</span>
-              <span>Full oral transcripts</span>
-              <span>Charts &amp; code</span>
+              <span>Code demonstrations</span>
+              <span>Worked homework solutions</span>
+              <span>Capstone build process</span>
               <span>PowerPoint export</span>
             </div>
           </div>
         )}
       </div>
 
-      {course && activeClass && (
+      {course && activeClass && !showCapstone && (
         <footer className="nav-controls">
           <button
             className="btn btn-secondary"

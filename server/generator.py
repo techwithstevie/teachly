@@ -1,39 +1,47 @@
 """
 Multi-step course generator for gpt-oss:120b-cloud via local Ollama.
 
-1) Generate CourseOutline (modules + class titles)
-2) Expand each class into a full ClassSession with complete teaching transcripts
+1) CourseOutline (modules + class titles + structured capstone plan)
+2) Expand each class: transcripts, code demos, homework with solutions
 
-Normalizes camelCase keys, dict readings, and non-numeric chart axes before Pydantic.
-Strips Harmony channel artifacts when present.
+Pedagogy rules:
+- Teach with runnable code demonstrations (worked examples)
+- Homework & capstone include instructor solution + build process
 """
 import json
 import re
 import ollama
-from schema import Course, CourseOutline, Module, ClassSession
+from schema import (
+    Course,
+    CourseOutline,
+    Module,
+    ClassSession,
+    CapstoneProject,
+)
 
 SYSTEM_PROMPT = """Reasoning: low
 
-You are a senior university professor delivering live lectures. Your job is to
-produce COMPLETE teachable materials so another instructor can present without
-improvising.
+You are a senior university professor who teaches by DEMONSTRATION.
+Every concept is shown with real, runnable Python code.
+Homework and capstone always include a complete instructor worked example
+and a clear build-process narrative so students know what quality looks like
+and how to construct it.
 
-For every slide, speaker_notes is a FULL ORAL TRANSCRIPT: complete sentences,
-classroom voice, examples, analogies, board-work narration, and checks for
-understanding. The instructor should be able to read speaker_notes aloud and
-successfully teach that section without adding their own content.
+speaker_notes is a FULL ORAL TRANSCRIPT (not short notes). When a slide has
+code_example, the transcript must live-code walkthrough: explain each part,
+what to expect when run, and how it proves the concept.
 
 You MUST respond with ONLY valid JSON matching the required schema.
-No markdown, no code fences, no chain-of-thought, no channel markers.
-Output raw JSON only, starting with { and ending with }.
+No markdown fences, no chain-of-thought, no channel markers.
+Raw JSON only, starting with { and ending with }.
 
 Use EXACTLY snake_case field names. Do NOT use camelCase.
 
-Special rules:
+Format rules:
 - readings: array of plain STRINGS only
 - chart x_values and y_values: NUMBERS only
-- speaker_notes: long full transcript per slide (never short bullet restatement)
-- class_transcript_intro and class_transcript_close: full spoken monologues
+- code must be complete enough to run (imports included)
+- homework solution_code and capstone solution_code are REQUIRED full examples
 """
 
 HARMONY_CHANNEL_PATTERN = re.compile(
@@ -84,6 +92,14 @@ FIELD_ALIASES = {
     "estimatedMinutes": "estimated_minutes",
     "classTranscriptIntro": "class_transcript_intro",
     "classTranscriptClose": "class_transcript_close",
+    "expectedOutput": "expected_output",
+    "learningGoals": "learning_goals",
+    "starterCode": "starter_code",
+    "buildProcess": "build_process",
+    "solutionCode": "solution_code",
+    "solutionWalkthrough": "solution_walkthrough",
+    "sampleOutput": "sample_output",
+    "solutionArchitecture": "solution_architecture",
 }
 
 
@@ -164,7 +180,6 @@ def _looks_numeric(s) -> bool:
 def _coerce_numeric_list(values, categorical_fallback=True):
     if not values or not isinstance(values, list):
         return [], None
-
     floats = []
     all_numeric = True
     labels = []
@@ -182,7 +197,6 @@ def _coerce_numeric_list(values, categorical_fallback=True):
         else:
             all_numeric = False
             floats.append(float(i) if categorical_fallback else _to_float(v))
-
     if not all_numeric and categorical_fallback:
         return [float(i) for i in range(len(values))], labels
     return floats, None
@@ -228,7 +242,6 @@ def _normalize_chart_data(chart: dict) -> dict:
 
     x_raw = normalized.get("x_values") or []
     y_raw = normalized.get("y_values") or []
-
     x_vals, x_labels = _coerce_numeric_list(x_raw, categorical_fallback=True)
     y_vals, _ = _coerce_numeric_list(y_raw, categorical_fallback=False)
 
@@ -298,25 +311,262 @@ def _coerce_reading(item) -> str:
     return str(item)
 
 
+def _normalize_code_example(code_ex) -> dict | None:
+    if code_ex is None:
+        return None
+    if isinstance(code_ex, str):
+        return {
+            "language": "python",
+            "code": code_ex,
+            "explanation": "Demonstration of the concept taught on this slide.",
+            "expected_output": "",
+        }
+    if not isinstance(code_ex, dict):
+        return None
+    code_ex = _rename_keys(code_ex)
+    code_ex.setdefault("language", "python")
+    if code_ex.get("language") not in ("python",):
+        code_ex["language"] = "python"
+    code_ex.setdefault("code", "")
+    code_ex["code"] = str(code_ex["code"])
+    code_ex.setdefault("explanation", "")
+    code_ex["explanation"] = str(code_ex["explanation"])
+    code_ex.setdefault("expected_output", "")
+    code_ex["expected_output"] = str(code_ex["expected_output"])
+    if not code_ex["code"].strip():
+        return None
+    return code_ex
+
+
+def _normalize_homework_item(h: dict) -> dict:
+    h = _rename_keys(h)
+    h.setdefault("title", "Homework")
+    h.setdefault("description", "")
+    h["title"] = str(h["title"])
+    h["description"] = str(h["description"])
+    try:
+        h["estimated_minutes"] = int(h.get("estimated_minutes", 45))
+    except (TypeError, ValueError):
+        h["estimated_minutes"] = 45
+
+    goals = h.get("learning_goals") or []
+    if not isinstance(goals, list):
+        goals = [str(goals)]
+    h["learning_goals"] = [str(g) for g in goals]
+
+    h.setdefault("starter_code", "")
+    h["starter_code"] = str(h.get("starter_code") or "")
+
+    h.setdefault("build_process", "")
+    h["build_process"] = str(h.get("build_process") or "")
+    if len(h["build_process"].strip()) < 40:
+        h["build_process"] = (
+            h["build_process"].strip()
+            + "\n\nBuild process: (1) clarify inputs/outputs from the requirements, "
+            "(2) write the smallest runnable sketch, (3) implement core logic with tests, "
+            "(4) add edge cases and documentation, (5) compare against the reference solution."
+        ).strip()
+
+    # Accept alternate keys models invent
+    if not h.get("solution_code"):
+        h["solution_code"] = (
+            h.get("reference_solution")
+            or h.get("example_solution")
+            or h.get("answer_code")
+            or ""
+        )
+    h["solution_code"] = str(h.get("solution_code") or "")
+    if not h["solution_code"].strip():
+        h["solution_code"] = (
+            "# Instructor reference solution placeholder\n"
+            "# Re-generate if empty — must demonstrate a complete answer.\n"
+            f'print("Complete the assignment: {h["title"]}")\n'
+        )
+
+    h.setdefault("solution_walkthrough", "")
+    h["solution_walkthrough"] = str(h.get("solution_walkthrough") or "")
+    if len(h["solution_walkthrough"].strip()) < 40:
+        h["solution_walkthrough"] = (
+            "Walkthrough: The solution_code implements the full assignment requirements. "
+            "Read it top-to-bottom: imports and setup first, core algorithm next, "
+            "then evaluation/printing. Compare each function to the corresponding "
+            "requirement in the description and build_process."
+        )
+
+    h.setdefault("sample_output", "")
+    h["sample_output"] = str(h.get("sample_output") or "")
+    return h
+
+
+def _normalize_capstone(raw) -> dict:
+    """Capstone may arrive as a string (legacy) or a full object."""
+    if raw is None:
+        raw = {}
+    if isinstance(raw, str):
+        text = raw.strip()
+        return {
+            "title": "Capstone Project",
+            "overview": text or "Apply course concepts in an end-to-end project.",
+            "objectives": [
+                "Integrate major course techniques into one system",
+                "Evaluate results with appropriate metrics",
+                "Document design decisions and limitations",
+            ],
+            "requirements": [
+                "Working Python implementation",
+                "Brief report of method and results",
+                "Reproducible run instructions",
+            ],
+            "rubrics": [
+                "Correctness and completeness (40%)",
+                "Code quality and reproducibility (25%)",
+                "Evaluation and analysis (25%)",
+                "Documentation (10%)",
+            ],
+            "build_process": (
+                "Phase 1 — Scope: turn the overview into concrete inputs/outputs.\n"
+                "Phase 2 — Data/setup: prepare sample data and project layout.\n"
+                "Phase 3 — Core model/logic: implement the main algorithm.\n"
+                "Phase 4 — Evaluation: metrics, plots, error analysis.\n"
+                "Phase 5 — Package: README, requirements, sample run.\n"
+                f"Project context:\n{text}"
+            ),
+            "solution_architecture": (
+                "Instructor exemplar structure: (1) data loading, (2) preprocessing, "
+                "(3) core algorithm module, (4) evaluation script, (5) main entrypoint. "
+                "Keep modules small and testable."
+            ),
+            "solution_code": (
+                '"""Instructor capstone exemplar — expand during generation."""\n'
+                "def main():\n"
+                '    print("Capstone exemplar: implement end-to-end pipeline here")\n'
+                "\n"
+                "if __name__ == '__main__':\n"
+                "    main()\n"
+            ),
+            "solution_walkthrough": (
+                "The exemplar is organized as a small pipeline. Start from main(), "
+                "then implement each phase in build_process. Replace the stub with "
+                "course-specific algorithms and real evaluation."
+            ),
+            "sample_output": "Capstone exemplar: implement end-to-end pipeline here\n",
+        }
+
+    if not isinstance(raw, dict):
+        return _normalize_capstone(str(raw))
+
+    c = _rename_keys(raw)
+    # If model nested under "project" etc.
+    for k in ("project", "details", "capstone_details"):
+        if k in c and isinstance(c[k], dict):
+            inner = _rename_keys(c[k])
+            inner.update({kk: vv for kk, vv in c.items() if kk != k})
+            c = inner
+            break
+
+    c.setdefault("title", "Capstone Project")
+    c["title"] = str(c["title"])
+
+    for text_key in (
+        "overview",
+        "build_process",
+        "solution_architecture",
+        "solution_code",
+        "solution_walkthrough",
+        "sample_output",
+    ):
+        c.setdefault(text_key, "")
+        if not isinstance(c[text_key], str):
+            c[text_key] = str(c[text_key] or "")
+
+    if not c["overview"]:
+        c["overview"] = "End-to-end project applying the full course skill set."
+
+    for list_key in ("objectives", "requirements", "rubrics"):
+        c.setdefault(list_key, [])
+        if isinstance(c[list_key], str):
+            c[list_key] = [c[list_key]]
+        if not isinstance(c[list_key], list):
+            c[list_key] = [str(c[list_key])]
+        c[list_key] = [str(x) for x in c[list_key]]
+
+    if not c["objectives"]:
+        c["objectives"] = ["Deliver a working end-to-end system using course methods"]
+    if not c["requirements"]:
+        c["requirements"] = [
+            "Runnable Python project",
+            "Evaluation of results",
+            "Short design write-up",
+        ]
+    if not c["rubrics"]:
+        c["rubrics"] = [
+            "Technical correctness (40%)",
+            "Depth of analysis (30%)",
+            "Code quality (20%)",
+            "Communication (10%)",
+        ]
+
+    if len(c["build_process"].strip()) < 60:
+        c["build_process"] = (
+            "Phase 1: Requirements → checklist of inputs, outputs, metrics.\n"
+            "Phase 2: Scaffold repo and sample data.\n"
+            "Phase 3: Implement core algorithms taught in the course.\n"
+            "Phase 4: Evaluate, ablate, and document failures.\n"
+            "Phase 5: Polish README and reproduce results from a clean environment.\n"
+            + c["build_process"]
+        )
+
+    if not c.get("solution_code") or len(c["solution_code"].strip()) < 40:
+        c["solution_code"] = (
+            '"""Instructor capstone reference implementation (exemplar)."""\n'
+            "from __future__ import annotations\n"
+            "\n"
+            "def load_data():\n"
+            '    """Load or synthesize a small demo dataset."""\n'
+            "    return [0, 1, 2, 3, 4]\n"
+            "\n"
+            "def fit_model(data):\n"
+            '    """Placeholder for course algorithms (replace with real logic)."""\n'
+            "    return {'mean': sum(data) / max(len(data), 1)}\n"
+            "\n"
+            "def evaluate(model, data):\n"
+            "    return {'n': len(data), **model}\n"
+            "\n"
+            "def main():\n"
+            "    data = load_data()\n"
+            "    model = fit_model(data)\n"
+            "    metrics = evaluate(model, data)\n"
+            "    print(metrics)\n"
+            "\n"
+            "if __name__ == '__main__':\n"
+            "    main()\n"
+        )
+
+    if len(c["solution_architecture"].strip()) < 40:
+        c["solution_architecture"] = (
+            "Modules: load_data → fit_model → evaluate → main. "
+            "Data flows one way; evaluation is separate from training so students "
+            "can swap algorithms without rewriting I/O."
+        )
+
+    if len(c["solution_walkthrough"].strip()) < 40:
+        c["solution_walkthrough"] = (
+            "Walkthrough: Start at main(). load_data builds a minimal dataset so the "
+            "pipeline runs offline. fit_model is where course algorithms belong. "
+            "evaluate reports metrics students can compare. Extend each function "
+            "following build_process phases without breaking the pipeline contract."
+        )
+
+    c.setdefault("sample_output", "")
+    c["sample_output"] = str(c.get("sample_output") or "")
+    return c
+
+
 def _normalize_slide(slide: dict) -> dict:
     if not isinstance(slide, dict):
         return slide
 
-    code_ex = slide.get("code_example")
-    if isinstance(code_ex, str):
-        slide["code_example"] = {
-            "language": "python",
-            "code": code_ex,
-            "explanation": "",
-        }
-    elif isinstance(code_ex, dict):
-        code_ex = _rename_keys(code_ex)
-        code_ex.setdefault("language", "python")
-        code_ex.setdefault("code", "")
-        code_ex.setdefault("explanation", "")
-        if code_ex.get("language") not in ("python",):
-            code_ex["language"] = "python"
-        slide["code_example"] = code_ex
+    slide["code_example"] = _normalize_code_example(slide.get("code_example"))
 
     chart = slide.get("chart_data")
     if isinstance(chart, dict):
@@ -420,22 +670,21 @@ def _normalize_class_session(data: dict) -> dict:
         data["homework"] = []
     fixed_hw = []
     for h in data["homework"]:
-        if not isinstance(h, dict):
-            if isinstance(h, str):
-                fixed_hw.append(
-                    {"title": "Homework", "description": h, "estimated_minutes": 30}
+        if isinstance(h, str):
+            fixed_hw.append(
+                _normalize_homework_item(
+                    {
+                        "title": "Homework",
+                        "description": h,
+                        "build_process": "Follow the description and implement in Python.",
+                        "solution_code": f'print("Solution for: {h[:80]}")\n',
+                        "solution_walkthrough": "See solution_code for the reference approach.",
+                    }
                 )
+            )
             continue
-        h = _rename_keys(h)
-        h.setdefault("title", "Homework")
-        h.setdefault("description", "")
-        h["title"] = str(h["title"])
-        h["description"] = str(h["description"])
-        try:
-            h["estimated_minutes"] = int(h.get("estimated_minutes", 30))
-        except (TypeError, ValueError):
-            h["estimated_minutes"] = 30
-        fixed_hw.append(h)
+        if isinstance(h, dict):
+            fixed_hw.append(_normalize_homework_item(h))
     data["homework"] = fixed_hw
 
     return data
@@ -475,12 +724,7 @@ def _normalize_course_outline_dict(data: dict) -> dict:
         data["total_weeks"] = 12
 
     data.setdefault("modules", [])
-    if not data.get("capstone_project"):
-        data["capstone_project"] = (
-            "Complete a capstone project applying the course concepts end-to-end."
-        )
-    if not isinstance(data["capstone_project"], str):
-        data["capstone_project"] = str(data["capstone_project"])
+    data["capstone_project"] = _normalize_capstone(data.get("capstone_project"))
 
     for mod in data.get("modules", []):
         if not isinstance(mod, dict):
@@ -526,6 +770,7 @@ def _chat_json(
     max_retries: int = 2,
     normalize=None,
     num_predict: int = 8192,
+    temperature: float = 0.15,
 ):
     last_error = None
     for attempt in range(max_retries):
@@ -537,7 +782,7 @@ def _chat_json(
             ],
             format=schema_model.model_json_schema(),
             think=False,
-            options={"temperature": 0.15, "num_predict": num_predict},
+            options={"temperature": temperature, "num_predict": num_predict},
         )
         raw = response["message"]["content"]
         try:
@@ -565,7 +810,7 @@ def generate_course_outline(
     model: str = "gpt-oss:120b-cloud",
 ) -> CourseOutline:
     prompt = f"""
-Design a complete college course outline.
+Design a complete college course outline with a RICH capstone object.
 
 Topic / subject: "{topic}"
 Audience level: {audience_level}
@@ -573,18 +818,24 @@ Target weeks: {weeks}
 Target modules: {num_modules}
 Classes per module: about {classes_per_module}
 
-IMPORTANT — use EXACTLY these snake_case field names (not camelCase):
+Use EXACTLY these snake_case field names:
 title, subtitle, audience_level, description, prerequisites, learning_outcomes,
 total_weeks, modules, capstone_project
-Inside modules: module_number, title, description, classes
-Inside classes: class_number, title, duration_minutes, focus
 
-Requirements:
-- University-caliber structure (like a semester course)
-- Prerequisites and measurable learning outcomes
-- Modules that progress from foundations to advanced application
-- Each class has a clear title and focus
-- A substantial capstone_project description (string)
+modules[]: module_number, title, description, classes
+classes[]: class_number, title, duration_minutes, focus
+
+capstone_project MUST be an OBJECT (not a string) with:
+title, overview, objectives, requirements, rubrics,
+build_process, solution_architecture, solution_code,
+solution_walkthrough, sample_output
+
+Capstone rules:
+- overview: multi-paragraph project brief
+- build_process: phased how-to build narrative (students follow this)
+- solution_code: substantial Python instructor exemplar (worked example)
+- solution_walkthrough: explain how the exemplar was built
+- solution_architecture: modules and data flow
 
 Return ONLY the CourseOutline JSON.
 """
@@ -593,7 +844,8 @@ Return ONLY the CourseOutline JSON.
         prompt,
         CourseOutline,
         normalize=_normalize_course_outline_dict,
-        num_predict=8192,
+        num_predict=12288,
+        temperature=0.15,
     )
     return outline
 
@@ -609,9 +861,7 @@ def generate_class_session(
     target_slides: int = 12,
 ) -> ClassSession:
     prompt = f"""
-Expand ONE college class into a FULL teaching package that another instructor
-can deliver by reading the transcripts aloud — they should NOT need to invent
-explanations themselves.
+Expand ONE college class into a FULL teaching package.
 
 Course: {course_title}
 Module: {module_title}
@@ -621,47 +871,46 @@ Class focus: {class_focus}
 Audience level: {audience_level}
 Target slides: {target_slides}
 
-=== TRANSCRIPT REQUIREMENTS (MOST IMPORTANT) ===
-- speaker_notes on EVERY slide is a COMPLETE SECTION TRANSCRIPT, not "notes".
-- Write as if you are speaking to students for 3–6 minutes per slide.
-- Minimum ~250 words per slide; aim 300–500 words for concept-heavy slides.
-- Include: motivation, clear definition, intuition, worked example, common
-  mistakes, and a transition sentence into the next topic.
-- Do NOT merely restate the bullets. Bullets are for the projector; speaker_notes
-  is the full lecture for that section.
-- class_transcript_intro: 400–700 word opening monologue (welcome, why this matters,
-  agenda, prerequisites reminder).
-- class_transcript_close: 300–500 word closing monologue (recap, practice advice,
-  preview of next class).
+=== TEACH WITH CODE (CRITICAL) ===
+- Every technical concept must be DEMONSTRATED with runnable Python.
+- At least 70% of content slides must include a code_example object.
+- Minimum 6 slides with code_example (more is better).
+- code_example fields: language ("python"), code, explanation, expected_output
+- code must include imports and be runnable as a small demo
+- speaker_notes on code slides: live walkthrough of the code (line/section level),
+  what happens at runtime, and how the output proves the concept
 
-Use EXACTLY these snake_case field names:
+=== TRANSCRIPTS ===
+- speaker_notes: full oral transcript per slide (~250-500 words), NOT bullet restatement
+- class_transcript_intro: 400-700 word opening monologue
+- class_transcript_close: 300-500 word closing monologue
+
+=== HOMEWORK WITH INSTRUCTOR SOLUTION (CRITICAL) ===
+Provide 2 homework items. Each homework object MUST include:
+title, description, estimated_minutes, learning_goals,
+starter_code (optional stubs),
+build_process (step-by-step how to build it),
+solution_code (COMPLETE instructor reference solution in Python),
+solution_walkthrough (explain the solution),
+sample_output
+
+Students should see a model of excellent work AND how it was constructed.
+
+=== OTHER FIELDS ===
+snake_case only:
 class_number, title, duration_minutes, learning_objectives, summary,
 class_transcript_intro, readings, slides, quiz, homework, key_takeaways,
 class_transcript_close
 
-Each slide: title, bullets, speaker_notes, chart_data, code_example
+slides[]: title, bullets, speaker_notes, chart_data, code_example
 chart_data: chart_type, title, x_label, y_label, x_values, y_values, series_name, matrix
-code_example: language, code, explanation
 quiz: question, options, correct_index, explanation
-homework: title, description, estimated_minutes
 
-CRITICAL format rules:
-- readings: array of plain strings only
-  Good: ["Bishop 2006 Chapter 2", "sklearn neighbors docs"]
-  Bad: [{{"title": "...", "source": "..."}}]
-- chart x_values/y_values: numbers only
-  Good: x_values [0,1,2], y_values [0.62, 0.88, 0.91]
-  Bad: x_values ["Raw", "Standardized", "Min-Max"]
-
-Also include:
-- learning_objectives: 4-6
-- summary: 2-3 paragraphs
-- readings: 2-4 strings
-- slides: {target_slides} with 4-8 bullets each
+Format:
+- readings: plain strings only
+- chart axes: numbers only
 - At least 2 slides with numeric chart_data
-- At least 2 slides with code_example; on those slides, speaker_notes must walk
-  through the code line-by-line as a spoken tutorial
-- quiz: 4 MCQs with 4 options; homework: 2; key_takeaways: 4-6
+- learning_objectives: 4-6; quiz: 4 MCQs; key_takeaways: 4-6
 
 class_number must be {class_number}.
 title must be "{class_title}".
@@ -692,6 +941,60 @@ Return ONLY the ClassSession JSON.
             print(f"[generate_class_session] attempt {attempt + 1}: {e}")
             print(f"[generate_class_session] raw preview: {raw[:400]!r}")
     raise RuntimeError(f"Class expansion failed: {last_error}")
+
+
+def expand_capstone(
+    course_title: str,
+    topic: str,
+    audience_level: str,
+    learning_outcomes: list,
+    draft: CapstoneProject,
+    model: str = "gpt-oss:120b-cloud",
+) -> CapstoneProject:
+    """Second pass: ensure capstone has rich exemplar code + build process."""
+    prompt = f"""
+Expand this course capstone into a FULL instructor package with a real worked example.
+
+Course: {course_title}
+Topic: {topic}
+Audience: {audience_level}
+Learning outcomes: {learning_outcomes}
+
+Draft title: {draft.title}
+Draft overview: {draft.overview}
+
+Return a CapstoneProject JSON object with snake_case fields:
+title, overview, objectives, requirements, rubrics,
+build_process, solution_architecture, solution_code,
+solution_walkthrough, sample_output
+
+Requirements:
+- overview: 2-4 rich paragraphs
+- objectives: 4-6 measurable goals
+- requirements: concrete deliverables
+- rubrics: grading criteria
+- build_process: detailed multi-phase HOW TO BUILD (students follow this)
+- solution_architecture: clear module/data-flow design of the exemplar
+- solution_code: substantial complete Python instructor solution (worked example)
+  that a strong student project would resemble — not a 5-line stub
+- solution_walkthrough: explain how the solution was built and how it maps to requirements
+- sample_output: realistic example output/metrics
+
+This is the model answer students can learn from after attempting the project.
+"""
+    try:
+        result, _ = _chat_json(
+            model,
+            prompt,
+            CapstoneProject,
+            normalize=_normalize_capstone,
+            num_predict=12288,
+            temperature=0.2,
+        )
+        return result
+    except Exception as e:
+        print(f"[expand_capstone] failed, using draft: {e}")
+        return CapstoneProject.model_validate(_normalize_capstone(draft.model_dump()))
 
 
 def generate_course(
@@ -757,6 +1060,16 @@ def generate_course(
             )
         )
 
+    log("Expanding capstone with instructor exemplar solution…")
+    capstone = expand_capstone(
+        course_title=outline.title,
+        topic=topic,
+        audience_level=audience_level,
+        learning_outcomes=outline.learning_outcomes,
+        draft=outline.capstone_project,
+        model=model,
+    )
+
     log("Rendering charts and packaging course…")
     return Course(
         title=outline.title,
@@ -767,7 +1080,7 @@ def generate_course(
         learning_outcomes=outline.learning_outcomes,
         total_weeks=outline.total_weeks,
         modules=modules,
-        capstone_project=outline.capstone_project,
+        capstone_project=capstone,
     )
 
 
@@ -778,7 +1091,6 @@ def generate_lecture(
     model: str = "gpt-oss:120b-cloud",
     **kwargs,
 ) -> Course:
-    """Legacy alias: mini-course with 1 module / 1 class."""
     return generate_course(
         topic=topic,
         audience_level=audience_level,
