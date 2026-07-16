@@ -1,23 +1,83 @@
-import type { Slide } from "../types/lecture";
+import type { Course } from "../types/course";
 
 interface SidebarProps {
-  slides: Slide[];
-  activeIdx: number;
-  onSelect: (idx: number) => void;
+  course: Course;
+  moduleIdx: number;
+  classIdx: number;
+  slideIdx: number;
+  onSelectModule: (m: number) => void;
+  onSelectClass: (c: number) => void;
+  onSelectSlide: (s: number) => void;
 }
 
-export default function Sidebar({ slides, activeIdx, onSelect }: SidebarProps) {
+export default function Sidebar({
+  course,
+  moduleIdx,
+  classIdx,
+  slideIdx,
+  onSelectModule,
+  onSelectClass,
+  onSelectSlide,
+}: SidebarProps) {
+  const activeClass = course.modules[moduleIdx]?.classes[classIdx];
+  const levelLabel =
+    course.audience_level.charAt(0).toUpperCase() +
+    course.audience_level.slice(1);
+
   return (
-    <div className="sidebar">
-      {slides.map((slide, i) => (
-        <div
-          key={i}
-          className={`sidebar-item ${i === activeIdx ? "active" : ""}`}
-          onClick={() => onSelect(i)}
-        >
-          {i + 1}. {slide.title}
+    <aside className="sidebar">
+      <div className="sidebar-header">
+        <h2 className="sidebar-course-title">{course.title}</h2>
+        <div className="sidebar-meta">
+          <span className="badge badge-gold">{course.total_weeks} weeks</span>
+          <span className="badge badge-blue">{levelLabel}</span>
+          <span className="badge">{course.modules.length} modules</span>
         </div>
-      ))}
-    </div>
+      </div>
+
+      <div className="sidebar-scroll">
+        {course.modules.map((mod, mi) => (
+          <div key={mi} className="nav-module">
+            <button
+              type="button"
+              className={`nav-module-btn ${mi === moduleIdx ? "active" : ""}`}
+              onClick={() => onSelectModule(mi)}
+            >
+              <span className="nav-index">M{mod.module_number}</span>
+              <span className="nav-label">{mod.title}</span>
+            </button>
+
+            {mi === moduleIdx &&
+              mod.classes.map((cls, ci) => (
+                <div key={ci}>
+                  <button
+                    type="button"
+                    className={`nav-class-btn ${ci === classIdx ? "active" : ""}`}
+                    onClick={() => onSelectClass(ci)}
+                  >
+                    Class {cls.class_number}: {cls.title}
+                  </button>
+
+                  {ci === classIdx &&
+                    activeClass?.slides.map((slide, si) => (
+                      <button
+                        key={si}
+                        type="button"
+                        className={`nav-slide-btn ${si === slideIdx ? "active" : ""
+                          }`}
+                        onClick={() => onSelectSlide(si)}
+                      >
+                        <span className="nav-slide-num">
+                          {String(si + 1).padStart(2, "0")}
+                        </span>
+                        <span>{slide.title}</span>
+                      </button>
+                    ))}
+                </div>
+              ))}
+          </div>
+        ))}
+      </div>
+    </aside>
   );
 }
