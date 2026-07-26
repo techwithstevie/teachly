@@ -18,7 +18,7 @@ from flask_cors import CORS
 
 from generator import generate_course
 from schema import Course
-from database import save_course, get_course, list_courses
+from database import save_course, get_course, list_courses, delete_course
 
 app = Flask(__name__)
 CORS(app)
@@ -145,6 +145,14 @@ def get_course_endpoint(course_id):
 def list_courses_endpoint():
     courses = list_courses()
     return jsonify(courses)
+
+@app.route("/course/<course_id>", methods=["DELETE"])
+def delete_course_endpoint(course_id):
+    """Delete a stored course."""
+    if delete_course(course_id):
+        return jsonify({"status": "deleted"}), 200
+    else:
+        return jsonify({"error": "not found"}), 404
 
 
 @app.route("/health")

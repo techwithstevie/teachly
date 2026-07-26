@@ -134,3 +134,16 @@ export async function getCourseById(courseId: string): Promise<Course> {
   if (!res.ok) throw new Error(`Failed to fetch course: ${res.status}`);
   return res.json();
 }
+
+export async function deleteCourse(courseId: string): Promise<void> {
+  const res = await fetch(`${BASE_URL}/course/${courseId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(
+      (err as { error?: string }).error ||
+      `Failed to delete course (status ${res.status})`
+    );
+  }
+}

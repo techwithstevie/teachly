@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CourseMetadata } from "../api";
-import { getCourseById, listCourses } from "../api";
+import { getCourseById, listCourses, deleteCourse } from "../api";
 
 interface HistoryProps {
   onLoadCourse: (course: any) => void;
@@ -117,6 +117,23 @@ export default function History({ onLoadCourse, onBack }: HistoryProps) {
               <div className="history-card-actions">
                 <button className="btn btn-primary btn-sm">
                   Load
+                </button>
+                {/* DELETE BUTTON */}
+                <button className="btn btn-error btn-sm"
+                  onClick={async (e) => {
+                    e.stopPropagation(); // prevent the card click from loading
+                    if (!window.confirm(`Delete "${course.title}"? This cannot be undone.`))
+                      return;
+                    try {
+                      await deleteCourse(course.id);
+                      // Refresh the list after a successful delete
+                      loadCourses();
+                    } catch (err) {
+                      alert("Failed to delete course: " + (err as Error).message);
+                    }
+                  }}
+                >
+                  Delete
                 </button>
               </div>
             </div>
