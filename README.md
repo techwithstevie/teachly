@@ -21,10 +21,9 @@ uv run main.py
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/lecture/generate` | Body: `{ "topic", "audience_level?", "num_slides?", "model?" }` |
-| GET | `/lecture/<id>` | Fetch saved lecture JSON |
-| POST | `/lecture/export` | Body: `{ "lecture_id" }` → downloads `lecture.pptx` |
-| GET | `/charts/<filename>` | Chart PNG for a slide |
+| POST | `/course/generate` | Body: `{ "topic", "audience_level?", "size?", "weeks?", "model?" }` |
+| GET | `/course/<id>` | Fetch saved course JSON |
+| GET | `/courses` | List saved courses |
 | GET | `/health` | Health check |
 
 Default model: `gpt-oss:120b-cloud`.
@@ -32,7 +31,7 @@ Default model: `gpt-oss:120b-cloud`.
 ## Frontend setup
 
 ```bash
-cd frontend
+cd client
 npm install
 npm run dev
 # Vite serves http://localhost:5173
@@ -46,21 +45,20 @@ The frontend calls the Flask API at `http://localhost:5001` (see `src/api.ts`).
 2. Start the backend: `uv run main.py` in `server/`.
 3. Start the frontend: `npm run dev` in `frontend/`.
 4. Open http://localhost:5173
-5. Enter a topic (e.g. `K-Nearest Neighbors and K-Means`), pick audience level, click **Generate Lecture**.
-6. Navigate slides, read speaker notes, export PPTX when ready.
+5. Enter a topic (e.g. `K-Nearest Neighbors and K-Means`), pick audience level, click **Generate course**.
 
 ## How generation works
 
-1. Flask receives the topic and calls `generate_lecture()` in `generator.py`.
-2. Ollama is called with `format=Lecture.model_json_schema()` and `think=False`.
+1. Flask receives the topic and calls `generate_course()` in `generator.py`.
+2. Ollama is called with `format=Course.model_json_schema()` and `think=False`.
 3. System prompt includes `Reasoning: low` so gpt-oss spends less time in the
    Harmony **analysis** channel and more on a clean **final** answer.
 4. Response is cleaned:
    - Strip Harmony channel markers (`<|channel|>analysis...`, etc.)
    - Extract JSON body (including from markdown fences if present)
-   - Normalize common field aliases (`lecture_title` → `title`, code string → object, etc.)
+   - Normalize common field aliases (`course_title` → `title`, code string → object, etc.)
 5. Pydantic validates the result; failed attempts retry (default 2).
-6. Charts are rendered with matplotlib; lecture JSON is saved for export/reload.
+6. Lesson JSON is saved for reload and replay.
 
 ## gpt-oss / Harmony notes
 
@@ -96,7 +94,6 @@ Optional (not required for local-daemon cloud models after `ollama signin`):
 | Model not found | `ollama pull gpt-oss:120b-cloud` and `ollama list` |
 | Auth / cloud access | `ollama signin` then retry |
 | CORS / frontend can’t reach API | Backend on port 5001; frontend `api.ts` base URL matches |
-| Charts missing | Ensure `generated_charts/` is writable; check `/charts/<file>` |
 
 ## License
 

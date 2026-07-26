@@ -1,14 +1,12 @@
-import type { Course, AudienceLevel } from "./types/course";
+import type { AudienceLevel, Course, CourseSize } from "./types/course";
 
 const BASE_URL = "http://localhost:5001";
 
 export interface GenerateCourseParams {
   topic: string;
   audience_level: AudienceLevel;
-  num_modules?: number;
-  classes_per_module?: number;
+  size?: CourseSize;
   weeks?: number;
-  target_slides_per_class?: number;
   model?: string;
 }
 
@@ -27,10 +25,8 @@ export async function generateCourseStream(
     body: JSON.stringify({
       topic: params.topic,
       audience_level: params.audience_level,
-      num_modules: params.num_modules ?? 4,
-      classes_per_module: params.classes_per_module ?? 3,
+      size: params.size ?? "medium",
       weeks: params.weeks ?? 12,
-      target_slides_per_class: params.target_slides_per_class ?? 12,
       model: params.model ?? "gpt-oss:120b-cloud",
     }),
   });
@@ -102,10 +98,8 @@ export async function generateCourse(
     body: JSON.stringify({
       topic: params.topic,
       audience_level: params.audience_level,
-      num_modules: params.num_modules ?? 4,
-      classes_per_module: params.classes_per_module ?? 3,
+      size: params.size ?? "medium",
       weeks: params.weeks ?? 12,
-      target_slides_per_class: params.target_slides_per_class ?? 12,
       model: params.model ?? "gpt-oss:120b-cloud",
     }),
   });
@@ -118,20 +112,25 @@ export async function generateCourse(
   return res.json();
 }
 
-export async function exportCourse(courseId: string): Promise<void> {
-  const res = await fetch(`${BASE_URL}/course/export`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ course_id: courseId }),
-  });
-  if (!res.ok) throw new Error(`Export failed: ${res.status}`);
-  const blob = await res.blob();
-  const url = window.URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "course.pptx";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.URL.revokeObjectURL(url);
+export interface CourseMetadata {
+  id: string;
+  title: string;
+  subtitle: string;
+  audience_level: string;
+  description: string;
+  total_weeks: number;
+  size: string;
+  created_at: string;
+}
+
+export async function listCourses(): Promise<CourseMetadata[]> {
+  const res = await fetch(`${BASE_URL}/courses`);
+  if (!res.ok) throw new Error(`Failed to fetch courses: ${res.status}`);
+  return res.json();
+}
+
+export async function getCourseById(courseId: string): Promise<Course> {
+  const res = await fetch(`${BASE_URL}/course/${courseId}`);
+  if (!res.ok) throw new Error(`Failed to fetch course: ${res.status}`);
+  return res.json();
 }
