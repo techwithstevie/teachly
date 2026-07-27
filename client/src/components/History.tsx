@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CourseMetadata } from "../api";
 import { getCourseById, listCourses, deleteCourse } from "../api";
+import { FaTrash } from "react-icons/fa";
 
 interface HistoryProps {
   onLoadCourse: (course: any) => void;
@@ -119,7 +120,7 @@ export default function History({ onLoadCourse, onBack }: HistoryProps) {
                   Load
                 </button>
                 {/* DELETE BUTTON */}
-                <button className="btn btn-error btn-sm"
+                <button className="btn btn-error btn-sm delete-btn"
                   onClick={async (e) => {
                     e.stopPropagation(); // prevent the card click from loading
                     if (!window.confirm(`Delete "${course.title}"? This cannot be undone.`))
@@ -132,8 +133,9 @@ export default function History({ onLoadCourse, onBack }: HistoryProps) {
                       alert("Failed to delete course: " + (err as Error).message);
                     }
                   }}
+                  aria-label={`Delete ${course.title}`}
                 >
-                  Delete
+                  <FaTrash className="icon" />
                 </button>
               </div>
             </div>
