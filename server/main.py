@@ -23,10 +23,6 @@ from database import save_course, get_course, list_courses, delete_course
 app = Flask(__name__)
 CORS(app)
 
-COURSES_DIR = "generated_courses"
-os.makedirs(COURSES_DIR, exist_ok=True)
-
-
 def _render_course_data(course: Course, course_id: str) -> dict:
     data = course.model_dump()
     data["id"] = course_id
