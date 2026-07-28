@@ -36,7 +36,7 @@ def _parse_generate_body(body: dict):
     if size not in ("small", "medium", "large"):
         size = "medium"
     weeks = int(body.get("weeks", 12))
-    model = body.get("model", "gpt-oss:120b-cloud")
+    model = body.get("model", "granite3-moe:1b")
     return topic, audience_level, size, weeks, model
 
 

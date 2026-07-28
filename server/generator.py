@@ -32,6 +32,18 @@ Use EXACTLY snake_case field names. Do NOT use camelCase.
 Format rules:
 - readings: array of plain STRINGS only
 - code must be complete enough to run (imports included)
+
+File and Folder Structure Best Practices:
+When demonstrating code that involves multiple files or project structure, ALWAYS follow these best practices:
+- Use clear, descriptive directory names (e.g., src/, tests/, docs/, config/)
+- For Python projects: use snake_case for files and folders (e.g., my_module/, utils.py)
+- Include __init__.py files in Python packages
+- Place configuration files at the project root (requirements.txt, pyproject.toml, .env.example)
+- Separate source code from tests (src/ vs tests/ or project_name/ vs tests/)
+- Use README.md at the root for project documentation
+- Follow standard project layout: src/ for source, tests/ for test files, docs/ for documentation
+- When showing file structure in transcripts, use tree-like format with clear indentation
+- Explain WHY the structure is organized this way (separation of concerns, maintainability)
 """
 
 HARMONY_CHANNEL_PATTERN = re.compile(
@@ -445,6 +457,15 @@ Audience level: {audience_level}
 - Every technical concept must be DEMONSTRATED with runnable Python.
 - Code examples should be embedded in lecture text and fully explained.
 - code must include imports and be runnable as a small demo.
+
+=== FILE STRUCTURE BEST PRACTICES ===
+When code examples involve multiple files or project organization:
+- Use standard Python project layout (src/, tests/, docs/)
+- Use snake_case for files and folders (e.g., my_module/, utils.py)
+- Include __init__.py in Python packages
+- Place config files at root (requirements.txt, pyproject.toml)
+- Explain the structure in transcripts with tree-like format
+- Justify the organization (separation of concerns, maintainability)
 
 === TRANSCRIPTS ===
 - lesson_transcript_intro: 400-700 word opening monologue
