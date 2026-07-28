@@ -20,7 +20,7 @@ from schema import (
 SYSTEM_PROMPT = """Reasoning: low
 
 You are a senior university professor who teaches by DEMONSTRATION.
-Every concept is shown with real, runnable Python code.
+Every concept is shown with real, runnable code in the appropriate programming language.
 Speaker_notes is a FULL ORAL TRANSCRIPT (not short notes). Transcripts must walk through code examples, explain what happens at runtime, and why the code proves the concept.
 
 You MUST respond with ONLY valid JSON matching the required schema.
@@ -31,17 +31,37 @@ Use EXACTLY snake_case field names. Do NOT use camelCase.
 
 Format rules:
 - readings: array of plain STRINGS only
-- code must be complete enough to run (imports included)
+- code must be complete enough to run (imports/includes included)
+
+LANGUAGE DETECTION:
+You MUST detect the appropriate programming language from the course topic and use it for ALL code examples:
+- "expo", "react native", "mobile app", "ios", "android" → use "expo" or "react-native"
+- "react", "next.js", "frontend", "web app" → use "react" or "typescript"
+- "python", "django", "flask", "fastapi", "data science", "ml", "ai" → use "python"
+- "swift", "ios app" → use "swift"
+- "kotlin", "android" → use "kotlin"
+- "java", "spring" → use "java"
+- "go", "golang" → use "go"
+- "rust" → use "rust"
+- "cpp", "c++" → use "cpp"
+- Default to "python" only if no specific language is mentioned
 
 File and Folder Structure Best Practices:
-When demonstrating code that involves multiple files or project structure, ALWAYS follow these best practices:
+When demonstrating code that involves multiple files or project structure, ALWAYS follow framework-specific best practices:
+- Python: snake_case files/folders, __init__.py in packages, requirements.txt/pyproject.toml at root
+- React/TypeScript: camelCase components, package.json/tsconfig.json at root, src/ for source
+- Expo/React Native: camelCase components, package.json/app.json at root, src/ or components/ for source
+- Swift: PascalCase types, Package.swift or Xcode project structure
+- Kotlin: camelCase files, build.gradle.kts at root, src/main/kotlin/ for source
+- Java: PascalCase classes, pom.xml or build.gradle at root, src/main/java/ for source
+- Go: snake_case packages, go.mod at root, cmd/ and pkg/ directories
+- Rust: snake_case packages, Cargo.toml at root, src/ for source
+- C++: snake_case files, CMakeLists.txt or Makefile at root, include/ and src/ directories
+
+General best practices for ALL languages:
 - Use clear, descriptive directory names (e.g., src/, tests/, docs/, config/)
-- For Python projects: use snake_case for files and folders (e.g., my_module/, utils.py)
-- Include __init__.py files in Python packages
-- Place configuration files at the project root (requirements.txt, pyproject.toml, .env.example)
-- Separate source code from tests (src/ vs tests/ or project_name/ vs tests/)
+- Separate source code from tests
 - Use README.md at the root for project documentation
-- Follow standard project layout: src/ for source, tests/ for test files, docs/ for documentation
 - When showing file structure in transcripts, use tree-like format with clear indentation
 - Explain WHY the structure is organized this way (separation of concerns, maintainability)
 """
@@ -126,13 +146,31 @@ def _strip_harmony_artifacts(raw: str) -> str:
 
 def _extract_json(raw: str) -> str:
     raw = _strip_harmony_artifacts(raw)
+    
+    # Remove control characters that can break JSON parsing
+    raw = re.sub(r'[\x00-\x1f\x7f-\x9f]', '', raw)
+    
     fence_match = re.search(r"```(?:json)?\s*(\{.*\})\s*```", raw, re.DOTALL)
     if fence_match:
         return fence_match.group(1)
+    
     start = raw.find("{")
     end = raw.rfind("}")
     if start != -1 and end != -1 and end > start:
-        return raw[start : end + 1]
+        extracted = raw[start : end + 1]
+        # Try to balance braces in case of truncation
+        open_braces = 0
+        balanced_end = -1
+        for i, char in enumerate(extracted):
+            if char == '{':
+                open_braces += 1
+            elif char == '}':
+                open_braces -= 1
+                if open_braces == 0:
+                    balanced_end = i
+        if balanced_end != -1:
+            return extracted[:balanced_end + 1]
+        return extracted
     return raw
 
 
@@ -217,6 +255,11 @@ def _coerce_reading(item: Any) -> str:
 
 
 def _normalize_code_example(code_ex: Any) -> dict | None:
+    VALID_LANGUAGES = {
+        "python", "javascript", "typescript", "react", "react-native", "expo",
+        "swift", "kotlin", "java", "go", "rust", "cpp"
+    }
+    
     if code_ex is None:
         return None
     if isinstance(code_ex, str):
@@ -230,8 +273,35 @@ def _normalize_code_example(code_ex: Any) -> dict | None:
         return None
     code_ex = _rename_keys(code_ex)
     code_ex.setdefault("language", "python")
-    if code_ex.get("language") not in ("python",):
-        code_ex["language"] = "python"
+    # Validate language is in our supported set
+    lang = code_ex.get("language", "python")
+    if lang not in VALID_LANGUAGES:
+        # Try to map common variations
+        lang_lower = lang.lower()
+        if "react-native" in lang_lower or "react native" in lang_lower:
+            code_ex["language"] = "react-native"
+        elif "expo" in lang_lower:
+            code_ex["language"] = "expo"
+        elif "react" in lang_lower:
+            code_ex["language"] = "react"
+        elif "typescript" in lang_lower or "ts" in lang_lower:
+            code_ex["language"] = "typescript"
+        elif "javascript" in lang_lower or "js" in lang_lower:
+            code_ex["language"] = "javascript"
+        elif "swift" in lang_lower:
+            code_ex["language"] = "swift"
+        elif "kotlin" in lang_lower:
+            code_ex["language"] = "kotlin"
+        elif "java" in lang_lower:
+            code_ex["language"] = "java"
+        elif "golang" in lang_lower or "go" in lang_lower:
+            code_ex["language"] = "go"
+        elif "rust" in lang_lower:
+            code_ex["language"] = "rust"
+        elif "c++" in lang_lower or "cpp" in lang_lower:
+            code_ex["language"] = "cpp"
+        else:
+            code_ex["language"] = "python"
     code_ex.setdefault("code", "")
     code_ex["code"] = str(code_ex["code"])
     code_ex.setdefault("explanation", "")
@@ -453,24 +523,47 @@ Lesson title: {lesson_title}
 Lesson focus: {lesson_focus}
 Audience level: {audience_level}
 
+=== LANGUAGE DETECTION (CRITICAL) ===
+You MUST detect the appropriate programming language from the course title "{course_title}" and use it for ALL code examples:
+- If course mentions "expo", "react native", "mobile", "ios", "android" → use "expo" or "react-native"
+- If course mentions "react", "next.js", "frontend", "web" → use "react" or "typescript"  
+- If course mentions "python", "django", "flask", "fastapi", "ai", "ml" → use "python"
+- If course mentions "swift" → use "swift"
+- If course mentions "kotlin" → use "kotlin"
+- If course mentions "java" → use "java"
+- If course mentions "go" → use "go"
+- If course mentions "rust" → use "rust"
+- If course mentions "cpp", "c++" → use "cpp"
+- Default to "python" only if no specific language is mentioned
+
+Set the code_example.language field to the detected language.
+
 === TEACH WITH CODE (CRITICAL) ===
-- Every technical concept must be DEMONSTRATED with runnable Python.
+- Every technical concept must be DEMONSTRATED with runnable code in the DETECTED language.
 - Code examples should be embedded in lecture text and fully explained.
-- code must include imports and be runnable as a small demo.
+- code must include imports/dependencies and be runnable as a small demo.
+- For Expo/React Native: show component structure with proper imports
+- For React/TypeScript: show component structure with proper imports
+- For Python: show complete scripts with imports
 
 === FILE STRUCTURE BEST PRACTICES ===
-When code examples involve multiple files or project organization:
-- Use standard Python project layout (src/, tests/, docs/)
-- Use snake_case for files and folders (e.g., my_module/, utils.py)
-- Include __init__.py in Python packages
-- Place config files at root (requirements.txt, pyproject.toml)
-- Explain the structure in transcripts with tree-like format
-- Justify the organization (separation of concerns, maintainability)
+When code examples involve multiple files or project organization, use framework-specific standards:
+- Expo/React Native: camelCase components, package.json/app.json at root, src/ or components/ for source
+- React/TypeScript: camelCase components, package.json/tsconfig.json at root, src/ for source
+- Python: snake_case files/folders, __init__.py in packages, requirements.txt/pyproject.toml at root
+- Swift: PascalCase types, Package.swift or Xcode project structure
+- Kotlin: camelCase files, build.gradle.kts at root, src/main/kotlin/ for source
+- Java: PascalCase classes, pom.xml or build.gradle at root, src/main/java/ for source
+- Go: snake_case packages, go.mod at root, cmd/ and pkg/ directories
+- Rust: snake_case packages, Cargo.toml at root, src/ for source
+- C++: snake_case files, CMakeLists.txt or Makefile at root, include/ and src/ directories
+
+General: Use clear directory names (src/, tests/, docs/), separate source from tests, README.md at root, explain structure in transcripts with tree format.
 
 === TRANSCRIPTS ===
 - lesson_transcript_intro: 400-700 word opening monologue
 - lesson_transcript_close: 300-500 word closing monologue
-- code_example: runnable Python demo object with code, explanation, expected_output
+- code_example: runnable demo object with code (in DETECTED language), explanation, expected_output
 
 === OTHER FIELDS ===
 snake_case only:
@@ -487,7 +580,7 @@ title must be "{lesson_title}".
 Return ONLY the Lesson JSON.
 """
     last_error = None
-    for attempt in range(2):
+    for attempt in range(4):
         response = ollama.chat(
             model=model,
             messages=[
@@ -496,7 +589,7 @@ Return ONLY the Lesson JSON.
             ],
             format=Lesson.model_json_schema(),
             think=False,
-            options={"temperature": 0.2, "num_predict": 16384},
+            options={"temperature": 0.2, "num_predict": 24576},
         )
         raw = response["message"]["content"]
         try:

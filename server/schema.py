@@ -9,12 +9,13 @@ from typing import List, Optional, Literal
 
 AudienceLevel = Literal["beginner", "intermediate", "advanced"]
 CourseSize = Literal["small", "medium", "large"]
+ProgrammingLanguage = Literal["python", "javascript", "typescript", "react", "react-native", "expo", "swift", "kotlin", "java", "go", "rust", "cpp"]
 
 
 class CodeExample(BaseModel):
-    language: Literal["python"] = "python"
+    language: ProgrammingLanguage = "python"
     code: str = Field(
-        description="Complete runnable Python that DEMONSTRATES the concept being taught"
+        description="Complete runnable code that DEMONSTRATES the concept being taught"
     )
     explanation: str = Field(
         description="What the code shows and how it maps to the concept"
