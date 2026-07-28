@@ -371,6 +371,14 @@ button {
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
 }
 
+.main-area.no-sidebar {
+  grid-template-columns: minmax(0, 1fr) var(--transcript-w);
+}
+
+.main-area.no-sidebar.no-transcript {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* ---------- Sidebar ---------- */
 
 .sidebar {

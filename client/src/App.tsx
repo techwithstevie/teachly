@@ -15,6 +15,7 @@ export default function App() {
   const [lessonIdx, setLessonIdx] = useState(0);
   const [loading, setLoading] = useState(false);
   const [showNotes, setShowNotes] = useState(true);
+  const [showSidebar, setShowSidebar] = useState(true);
   const [status, setStatus] = useState("");
   const [view, setView] = useState<"home" | "history">("home");
 
@@ -110,12 +111,20 @@ export default function App() {
             {loading ? "Generating…" : "Generate course"}
           </button>
           {course && (
-            <button
-              className="btn btn-ghost"
-              onClick={() => setShowNotes((s) => !s)}
-            >
-              {showNotes ? "Hide transcript" : "Show transcript"}
-            </button>
+            <>
+              <button
+                className="btn btn-ghost"
+                onClick={() => setShowSidebar((s) => !s)}
+              >
+                {showSidebar ? "Hide sidebar" : "Show sidebar"}
+              </button>
+              <button
+                className="btn btn-ghost"
+                onClick={() => setShowNotes((s) => !s)}
+              >
+                {showNotes ? "Hide transcript" : "Show transcript"}
+              </button>
+            </>
           )}
         </div>
       </header>
@@ -137,14 +146,16 @@ export default function App() {
           onBack={() => setView("home")}
         />
       ) : (
-        <div className={`main-area ${showNotes && course ? "" : "no-transcript"}`}>
+        <div className={`main-area ${showNotes && course ? "" : "no-transcript"} ${showSidebar && course ? "" : "no-sidebar"}`}>
           {course ? (
             <>
-              <Sidebar
-                course={course}
-                lessonIdx={lessonIdx}
-                onSelectLesson={(l) => setLessonIdx(l)}
-              />
+              {showSidebar && (
+                <Sidebar
+                  course={course}
+                  lessonIdx={lessonIdx}
+                  onSelectLesson={(l) => setLessonIdx(l)}
+                />
+              )}
 
               <div className="lesson-stage">
                 <>
