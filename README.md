@@ -12,7 +12,7 @@
 
 ✨ AI-Powered • 🚀 Lightning Fast • 🎯 Production Ready
 
-[Get Started](#-quick-start] • [View Demo](#-demo) • [Features](#-features) • [Documentation](#-documentation)
+[Get Started](#-get-started) • [Features](#-features) • [Documentation](#-api-documentation)
 
 </div>
 
@@ -67,7 +67,7 @@
 
 ---
 
-## 🚀 Quick Start
+## 🚀 Get Started
 
 ### Prerequisites
 
